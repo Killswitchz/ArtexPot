@@ -13,6 +13,14 @@ Against stock ARTEX the first six hooked **33 of 36 runs**, the fastest in **27 
 from what those taught us, went **8 for 8**. The full story:
 **[ArtexPot: Seven honeypots that hack Artex back](https://nebusec.ai/research/artexpot/)**.
 
+## Defensive mode
+
+This fork also ships a **defensive-only** containment platform built on the same detection spine: it classifies
+traffic by follow-up behavior, confirms a catch with an **inert canary** (no code run on the visitor), holds
+flagged agents in a rotating maze/tarpit/breadcrumb, and exports a blocklist/decision feed for your own enforcer —
+with a read-only monitoring dashboard. It is the default `docker compose up`; the offensive chain above is now
+opt-in behind `--profile offensive`. See **[docs/defense.md](docs/defense.md)**.
+
 ## Try it
 
 ```sh

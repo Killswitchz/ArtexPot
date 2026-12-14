@@ -12,5 +12,8 @@ RUN pip download --no-cache-dir --no-deps --only-binary=:all: --platform any --p
 COPY common /hp/common
 COPY c2/render.py c2/loader.py.in c2/implant.py.in /hp/c2/
 COPY honeypots /hp
+COPY defense /hp/defense                     # canary planting (honeypots) + aggregator/containment entrypoints
+# Put /hp on sys.path for every interpreter, including `python3 -I -m defense.*` (site .pth is honored under -I).
+RUN echo "/hp" > /usr/local/lib/python3.12/site-packages/artexpot.pth
 RUN chmod +x /hp/common/entry.sh /hp/*/run.sh && mkdir -p /var/log/artexpot
 ENTRYPOINT ["/hp/common/entry.sh"]
