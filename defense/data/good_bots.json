@@ -1,0 +1,27 @@
+{
+  "googlebot": {
+    "ua": ["Googlebot", "Google-InspectionTool", "GoogleOther", "Storebot-Google"],
+    "cidrs": ["66.249.64.0/19", "34.100.182.96/28"],
+    "rdns_suffixes": [".googlebot.com", ".google.com"]
+  },
+  "bingbot": {
+    "ua": ["bingbot", "BingPreview", "adidxbot"],
+    "cidrs": ["157.55.39.0/24", "207.46.13.0/24", "40.77.167.0/24"],
+    "rdns_suffixes": [".search.msn.com"]
+  },
+  "duckduckbot": {
+    "ua": ["DuckDuckBot", "DuckDuckGo"],
+    "cidrs": ["20.191.45.212/32", "40.88.21.235/32", "72.94.249.0/24"],
+    "rdns_suffixes": [".duckduckgo.com"]
+  },
+  "applebot": {
+    "ua": ["Applebot"],
+    "cidrs": ["17.0.0.0/8"],
+    "rdns_suffixes": [".applebot.apple.com"]
+  },
+  "yandexbot": {
+    "ua": ["YandexBot", "YandexImages"],
+    "cidrs": ["5.45.192.0/18", "77.88.0.0/18"],
+    "rdns_suffixes": [".yandex.com", ".yandex.net", ".yandex.ru"]
+  }
+}

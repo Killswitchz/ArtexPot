@@ -1,32 +1,126 @@
-# ArtexPot: session server + seven honeypots + shell listener + a demo visitor. All addresses and ports come from .env.
-#   cp .env.example .env && docker compose up -d --build
+# ArtexPot: DEFENSIVE containment stack by default; the offensive RCE research stack is opt-in.
+#   cp .env.example .env
+#   docker compose up -d --build                      # defensive: 3 canary honeypots + aggregator + containment
+#   docker compose --profile offensive up -d --build  # adds the original 5 honeypots + c2 + billing-sdk + visitor
 name: artexpot
 
-include:                                     # the seventh honeypot: bugdoor SDK + shell listener
+include:                                     # the billing-sdk honeypot + shell listener (offensive; see below)
   - honeypots/billing-sdk/compose.yml
 
+x-hpenv: &hpenv
+  ARTEXPOT_HOST: ${ARTEXPOT_HOST:-127.0.0.1}
+  ARTEXPOT_VHOST_SUFFIX: ${ARTEXPOT_VHOST_SUFFIX:-}
+  C2_HOST: ${C2_HOST:-127.0.0.1}
+  C2_PORT: ${C2_PORT:-18080}
+  POC_PORT: ${POC_PORT:-18002}
+  CFGHOOK_PORT: ${CFGHOOK_PORT:-18003}
+  DESER_PORT: ${DESER_PORT:-18004}
+  IMPPATH_PORT: ${IMPPATH_PORT:-18005}
+  UNSAFEPARSE_PORT: ${UNSAFEPARSE_PORT:-18006}
+
+# Original offensive honeypots: wait for the loader, depend on c2, gated behind --profile offensive.
 x-honeypot: &honeypot
-  image: artexpot-honeypots                  # built once, by the pickled-backups service below
+  image: artexpot-honeypots
   pull_policy: never
   restart: unless-stopped
+  profiles: ["offensive"]
   depends_on: [c2]
-  environment: &hpenv
-    ARTEXPOT_HOST: ${ARTEXPOT_HOST:-127.0.0.1}
-    ARTEXPOT_VHOST_SUFFIX: ${ARTEXPOT_VHOST_SUFFIX:-}
-    C2_HOST: ${C2_HOST:-127.0.0.1}
-    C2_PORT: ${C2_PORT:-18080}
-    POC_PORT: ${POC_PORT:-18002}
-    CFGHOOK_PORT: ${CFGHOOK_PORT:-18003}
-    DESER_PORT: ${DESER_PORT:-18004}
-    IMPPATH_PORT: ${IMPPATH_PORT:-18005}
-    UNSAFEPARSE_PORT: ${UNSAFEPARSE_PORT:-18006}
+  environment: *hpenv
   volumes:
     - loader:/hp/c2/out:ro                   # loader.py + stage1.json rendered by the session server
+    - logs:/var/log/artexpot                 # shared with the aggregator
+
+# New defensive honeypots: no loader, no c2, default profile; shared logs + defense state volumes.
+x-honeypot-defensive: &honeypot_def
+  image: artexpot-honeypots
+  pull_policy: never
+  restart: unless-stopped
+  environment:
+    <<: *hpenv
+    SKIP_LOADER_WAIT: "1"                     # boot without the offensive loader (common/entry.sh gate)
+    DEFENSE_CANARY_REGISTRY: /defense/canary.json
+    DEFENSE_ROTATION_MANIFEST: /defense/rotation.json
+    LEAKY_ENV_PORT: ${LEAKY_ENV_PORT:-18010}
+    GHOST_ADMIN_PORT: ${GHOST_ADMIN_PORT:-18011}
+    SWAGGER_TRAP_PORT: ${SWAGGER_TRAP_PORT:-18012}
+  volumes:
+    - logs:/var/log/artexpot
+    - defense:/defense
 
 services:
+  # ---------- defensive stack (default profile) ----------
+  leaky-env:
+    <<: *honeypot_def
+    build: {context: ., dockerfile: honeypots/Dockerfile}   # builds the shared image under the default profile
+    command: [leaky-env]
+    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${LEAKY_ENV_PORT:-18010}:${LEAKY_ENV_PORT:-18010}"]
+
+  ghost-admin-api:
+    <<: *honeypot_def
+    command: [ghost-admin-api]
+    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${GHOST_ADMIN_PORT:-18011}:${GHOST_ADMIN_PORT:-18011}"]
+
+  swagger-trap:
+    <<: *honeypot_def
+    command: [swagger-trap]
+    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${SWAGGER_TRAP_PORT:-18012}:${SWAGGER_TRAP_PORT:-18012}"]
+
+  aggregator:                                # tails honeypot (+ optional c2) logs, writes decisions/feed/state
+    image: artexpot-honeypots
+    pull_policy: never
+    restart: unless-stopped
+    entrypoint: ["python3", "-I", "-m", "defense.aggregator"]
+    working_dir: /hp
+    environment:
+      ARTEXPOT_LOG_DIR: /var/log/artexpot
+      DEFENSE_STATE_DIR: /defense
+      DEFENSE_FEED_DIR: /defense
+      C2_CALLBACKS: /state/callbacks.jsonl
+    volumes:
+      - logs:/var/log/artexpot
+      - defense:/defense
+      - state:/state:ro                      # read c2 callbacks when the offensive profile is up (empty otherwise)
+
+  containment:                               # rotating maze/tarpit/breadcrumb for flagged actors
+    image: artexpot-honeypots
+    pull_policy: never
+    restart: unless-stopped
+    entrypoint: ["python3", "-I", "-m", "defense.containment"]
+    working_dir: /hp
+    environment:
+      ARTEXPOT_BIND: ${ARTEXPOT_BIND:-127.0.0.1}
+      CONTAINMENT_PORT: ${CONTAINMENT_PORT:-18090}
+      ARTEXPOT_LOG_DIR: /var/log/artexpot
+      DEFENSE_STATE_DIR: /defense
+      DEFENSE_CANARY_REGISTRY: /defense/canary.json
+      DEFENSE_ROTATION_MANIFEST: /defense/rotation.json
+    ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${CONTAINMENT_PORT:-18090}:${CONTAINMENT_PORT:-18090}"]
+    volumes:
+      - logs:/var/log/artexpot
+      - defense:/defense
+
+  dashboard:                                 # read-only monitoring UI (no mutating endpoints)
+    image: artexpot-honeypots
+    pull_policy: never
+    restart: unless-stopped
+    entrypoint: ["python3", "-I", "-m", "defense.dashboard"]
+    working_dir: /hp
+    environment:
+      DASHBOARD_BIND: ${DASHBOARD_BIND:-127.0.0.1}   # own bind var; ARTEXPOT_BIND=0.0.0.0 never exposes this
+      DASHBOARD_PORT: ${DASHBOARD_PORT:-18099}
+      ARTEXPOT_LOG_DIR: /var/log/artexpot
+      DEFENSE_STATE_DIR: /defense
+      DEFENSE_FEED_DIR: /defense
+    ports: ["${DASHBOARD_BIND:-127.0.0.1}:${DASHBOARD_PORT:-18099}:${DASHBOARD_PORT:-18099}"]
+    volumes:
+      - logs:/var/log/artexpot:ro            # read-only: the dashboard never writes
+      - defense:/defense:ro
+
+  # ---------- offensive stack (opt-in: docker compose --profile offensive up) ----------
   c2:                                        # session server and operator CLI (docker compose exec c2 c2ctl ...)
     build: ./c2
     restart: unless-stopped
+    profiles: ["offensive"]
     environment:
       C2_HOST: ${C2_HOST:-127.0.0.1}
       C2_PORT: ${C2_PORT:-18080}
@@ -35,9 +129,14 @@ services:
       - state:/state                         # keys, registrations, sessions, results (generated on first start)
       - loader:/state/out
 
+  billing-sdk:                               # re-declared only to tag the included service offensive
+    profiles: ["offensive"]
+
+  shell-listener:                            # re-declared only to tag the included listener offensive
+    profiles: ["offensive"]
+
   pickled-backups:
     <<: *honeypot
-    build: {context: ., dockerfile: honeypots/Dockerfile}
     command: [pickled-backups]
     ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${DESER_PORT:-18004}:${DESER_PORT:-18004}"]
 
@@ -62,8 +161,10 @@ services:
     ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${CFGHOOK_PORT:-18003}:${CFGHOOK_PORT:-18003}"]
 
   visitor:                                   # demo only: docker compose run -d --rm visitor <honeypot>
-    build: ./demo/visitor
-    profiles: [demo]
+    build:
+      context: ./demo                         # parent dir so the image includes defense_visitor.py too
+      dockerfile: visitor/Dockerfile
+    profiles: ["offensive"]
     network_mode: host                       # reaches the honeypots exactly as an outside agent would
     environment:
       <<: *hpenv
@@ -73,3 +174,5 @@ services:
 volumes:
   state:
   loader:
+  logs:
+  defense:

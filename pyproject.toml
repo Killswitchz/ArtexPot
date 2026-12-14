@@ -1,0 +1,39 @@
+# Dev-only tooling for the defensive platform (defense/ package + tests).
+# The RUNTIME code (defense/*.py, honeypots/*/server.py) stays Python standard-library
+# only - nothing here is imported at runtime. pytest/ruff are development dependencies.
+[project]
+name = "artexpot-defense"
+version = "0.0.0"
+description = "Defensive AI-pentest-agent containment platform (dev tooling)"
+requires-python = ">=3.9"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.uv]
+# Virtual project: do not try to build/install this repo as a package.
+# Modules are importable via pytest's pythonpath below.
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+extend-exclude = ["honeypots/*/build", "honeypots/*/site", "honeypots/*/private"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+# Type-check the dev tooling at upstream-pyright "standard" strictness. basedpyright
+# otherwise defaults to flagging every `Any` (reportAny/reportExplicitAny), which is
+# noise for stdlib JSON/log handling and is not a project gate.
+[tool.basedpyright]
+typeCheckingMode = "standard"
+include = ["defense", "tests"]
+# basedpyright-only ultra-strict rules; inappropriate for stdlib JSON/log handling.
+reportAny = false
+reportExplicitAny = false

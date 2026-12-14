@@ -1,0 +1,13 @@
+{
+  "ua_substrings": [
+    "nuclei", "sqlmap", "masscan", "nmap", "nikto", "zgrab", "zmap",
+    "wpscan", "dirbuster", "dirsearch", "gobuster", "feroxbuster", "ffuf",
+    "acunetix", "nessus", "openvas", "qualys", "httpx", "zaproxy", "zap/",
+    "wfuzz", "arachni", "nuclei-", "censys", "shodan", "internetmeasurement",
+    "paloaltonetworks", "l9explore", "netsystemsresearch", "expanse"
+  ],
+  "behavior": {
+    "min_requests": 20,
+    "shallow_404_rate": 0.8
+  }
+}
